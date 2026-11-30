@@ -27,5 +27,6 @@ urlpatterns = [
     path('api/v1/', include('carts.urls')),
     path('api/v1/auth/login/', TokenObtainPairView.as_view(), name='token_obtain_pair'),
     path('api/v1/auth/token/refresh/', TokenRefreshView.as_view(), name='token_refresh'),
+    path('api/v1/', include('orders.urls')),
 
 ]
