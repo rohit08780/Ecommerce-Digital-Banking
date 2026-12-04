@@ -4,6 +4,9 @@ from rest_framework.response import Response
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
 from django.shortcuts import get_object_or_404
+from django.db import transaction
+from django.utils import timezone
+from django.utils.crypto import get_random_string
 
 from orders.models import Order
 from .models import Payment
@@ -49,3 +52,61 @@ class PaymentCreateAPIView(APIView):
             serializer.data,
             status=status.HTTP_201_CREATED
         )
+
+class PaymentSuccessAPIView(APIView):
+
+    permission_classes = [IsAuthenticated]
+
+    @transaction.atomic
+    def post(self, request, payment_id):
+
+        payment = get_object_or_404(
+            Payment.objects.select_for_update(),
+            id=payment_id,
+            order__user=request.user
+        )
+
+        order = Order.objects.select_for_update().get(
+            id=payment.order_id
+        )
+
+        if payment.status == 'SUCCESS':
+            return Response(
+                {'message': 'Payment already successful.'},
+                status=status.HTTP_200_OK
+            )
+
+        if payment.status != 'PENDING':
+            return Response(
+                {'error': 'Payment is not pending.'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        if order.status != 'PENDING_PAYMENT':
+            return Response(
+                {'error': 'Order is not pending payment.'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        if (
+            not order.payment_expires_at
+            or order.payment_expires_at <= timezone.now()
+        ):
+            return Response(
+                {'error': 'Payment time has expired.'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        payment.status = 'SUCCESS'
+        payment.transaction_id = f"TXN-{get_random_string(12).upper()}"
+        payment.save()
+
+        order.status = 'CONFIRMED'
+        order.save(update_fields=['status', 'updated_at'])
+
+        return Response({
+            'message': 'Payment successful.',
+            'payment_status': payment.status,
+            'order_status': order.status,
+            'transaction_id': payment.transaction_id
+        }, status=status.HTTP_200_OK)
