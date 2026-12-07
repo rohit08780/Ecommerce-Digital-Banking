@@ -38,5 +38,13 @@ class Payment(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=['order'],
+                condition=models.Q(status='PENDING'),
+                name='unique_pending_payment_per_order'
+            )
+        ]
     def __str__(self):
         return f"Payment {self.id} - {self.status}"
