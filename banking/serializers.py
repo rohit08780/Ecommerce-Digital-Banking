@@ -1,6 +1,6 @@
 from rest_framework import serializers
 from .models import BankAccount
-
+from decimal import Decimal
 
 class BankAccountSerializer(serializers.ModelSerializer):
 
@@ -46,4 +46,11 @@ class BankAccountSerializer(serializers.ModelSerializer):
             )
 
         return value
+
+class WalletTopUpSerializer(serializers.Serializer):
+    amount = serializers.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        min_value=Decimal('0.01')
+    )
     
