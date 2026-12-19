@@ -30,5 +30,6 @@ urlpatterns = [
     path('api/v1/', include('orders.urls')),
     path('api/v1/', include('payments.urls')),
     path('api/v1/banking/', include('banking.urls')),
+    path('api/v1/payments/', include('payments.urls')),
 
 ]
