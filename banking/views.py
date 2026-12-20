@@ -5,7 +5,7 @@ from django.db import transaction
 from django.db.models import F
 from rest_framework.response import Response
 from rest_framework import status
-
+import uuid
 from .serializers import BankAccountSerializer
 from .models import BankAccount, Wallet, LedgerEntry, BankTransaction
 from .serializers import BankAccountSerializer, WalletTopUpSerializer, LedgerEntrySerializer, BankTransactionSerializer
@@ -30,16 +30,21 @@ class BankAccountCreateAPIView(generics.CreateAPIView):
 
 
 class WalletTopUpAPIView(generics.GenericAPIView):
+
     serializer_class = WalletTopUpSerializer
     permission_classes = [permissions.IsAuthenticated]
 
     def post(self, request):
+
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
         amount = serializer.validated_data['amount']
 
+        reference = uuid.uuid4().hex[:12].upper()
+
         with transaction.atomic():
+
             bank_account = BankAccount.objects.select_for_update().get(
                 user=request.user,
                 is_active=True
@@ -60,21 +65,34 @@ class WalletTopUpAPIView(generics.GenericAPIView):
             wallet.balance = F('balance') + amount
             wallet.save(update_fields=['balance'])
 
+            # Wallet Credit Entry
             LedgerEntry.objects.create(
                 wallet=wallet,
                 transaction_type='CREDIT',
                 amount=amount,
                 description='Wallet top-up from bank account',
-                reference_id=f'TOPUP-{request.user.id}-{__import__("uuid").uuid4().hex[:12]}'
+                reference_id=f'TOPUP-{reference}'
+            )
+
+            # Bank Debit Entry
+            BankTransaction.objects.create(
+                bank_account=bank_account,
+                transaction_type='DEBIT',
+                amount=amount,
+                description='Bank debit for wallet top-up',
+                reference_id=f'TOPUP-{reference}'
             )
 
         wallet.refresh_from_db()
+        bank_account.refresh_from_db()
 
         return Response({
             "message": "Wallet top-up successful.",
             "topup_amount": str(amount),
-            "wallet_balance": str(wallet.balance)
+            "wallet_balance": str(wallet.balance),
+            "bank_balance": str(bank_account.balance)
         }, status=status.HTTP_200_OK)
+
 
 
 class TransactionHistoryAPIView(APIView):

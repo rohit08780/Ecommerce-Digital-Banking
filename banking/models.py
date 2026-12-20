@@ -1,5 +1,6 @@
 from django.db import models
 from django.conf import settings
+from django.core.exceptions import ValidationError
 
 # Create your models here.
 
@@ -55,9 +56,29 @@ class LedgerEntry(models.Model):
     )
 
     created_at = models.DateTimeField(auto_now_add=True)
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(amount__gt=0),
+                name='ledger_entry_amount_positive'
+            )
+        ]
 
     def __str__(self):
         return f"{self.wallet.user.username} - {self.transaction_type} - {self.amount}"
+
+    def save(self, *args, **kwargs):
+        if self.pk and LedgerEntry.objects.filter(pk=self.pk).exists():
+            raise ValidationError(
+                "Ledger entries cannot be modified."
+            )
+
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError(
+            "Ledger entries cannot be deleted."
+        )
 
 
 class BankTransaction(models.Model):
@@ -91,9 +112,29 @@ class BankTransaction(models.Model):
     )
 
     created_at = models.DateTimeField(auto_now_add=True)
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(amount__gt=0),
+                name='bank_transaction_amount_positive'
+            )
+        ]
 
     def __str__(self):
         return (
             f"{self.bank_account.user.username} - "
             f"{self.transaction_type} - {self.amount}"
+        )
+
+    def save(self, *args, **kwargs):
+        if self.pk and BankTransaction.objects.filter(pk=self.pk).exists():
+            raise ValidationError(
+                "Bank transactions cannot be modified."
+            )
+
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError(
+            "Bank transactions cannot be deleted."
         )
