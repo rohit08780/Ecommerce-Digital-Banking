@@ -1,5 +1,5 @@
 from rest_framework import serializers
-from .models import BankAccount
+from .models import BankAccount, LedgerEntry, BankTransaction
 from decimal import Decimal
 
 class BankAccountSerializer(serializers.ModelSerializer):
@@ -53,4 +53,37 @@ class WalletTopUpSerializer(serializers.Serializer):
         decimal_places=2,
         min_value=Decimal('0.01')
     )
-    
+
+
+class LedgerEntrySerializer(serializers.ModelSerializer):
+
+    class Meta:
+        model = LedgerEntry
+
+        fields = (
+            'id',
+            'transaction_type',
+            'amount',
+            'description',
+            'reference_id',
+            'created_at',
+        )
+
+        read_only_fields = fields
+
+
+class BankTransactionSerializer(serializers.ModelSerializer):
+
+    class Meta:
+        model = BankTransaction
+
+        fields = (
+            'id',
+            'transaction_type',
+            'amount',
+            'description',
+            'reference_id',
+            'created_at',
+        )
+
+        read_only_fields = fields

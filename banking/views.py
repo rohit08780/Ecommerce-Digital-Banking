@@ -6,10 +6,11 @@ from django.db.models import F
 from rest_framework.response import Response
 from rest_framework import status
 
-from .models import BankAccount
 from .serializers import BankAccountSerializer
-from .models import BankAccount, Wallet, LedgerEntry
-from .serializers import BankAccountSerializer, WalletTopUpSerializer
+from .models import BankAccount, Wallet, LedgerEntry, BankTransaction
+from .serializers import BankAccountSerializer, WalletTopUpSerializer, LedgerEntrySerializer, BankTransactionSerializer
+from rest_framework.views import APIView
+from rest_framework.pagination import PageNumberPagination
 
 # Create your views here.
 
@@ -74,3 +75,58 @@ class WalletTopUpAPIView(generics.GenericAPIView):
             "topup_amount": str(amount),
             "wallet_balance": str(wallet.balance)
         }, status=status.HTTP_200_OK)
+
+
+class TransactionHistoryAPIView(APIView):
+
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+
+        wallet_transactions = LedgerEntry.objects.filter(
+            wallet__user=request.user
+        ).order_by('-created_at')
+
+        bank_transactions = BankTransaction.objects.filter(
+            bank_account__user=request.user
+        ).order_by('-created_at')
+
+        wallet_data = LedgerEntrySerializer(
+            wallet_transactions,
+            many=True
+        ).data
+
+        bank_data = BankTransactionSerializer(
+            bank_transactions,
+            many=True
+        ).data
+
+        transactions = []
+
+        for item in wallet_data:
+            transactions.append({
+                **item,
+                'source': 'WALLET'
+            })
+
+        for item in bank_data:
+            transactions.append({
+                **item,
+                'source': 'BANK'
+            })
+
+        transactions.sort(
+            key=lambda item: item['created_at'],
+            reverse=True
+        )
+
+        paginator = PageNumberPagination()
+        paginator.page_size = 5
+
+        page = paginator.paginate_queryset(
+            transactions,
+            request,
+            view=self
+        )
+
+        return paginator.get_paginated_response(page)
