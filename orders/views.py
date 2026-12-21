@@ -12,6 +12,8 @@ from carts.models import Cart
 from products.models import Product
 from .models import Order, OrderItem
 from .serializers import OrderSerializer
+from django.db.models import F
+from django.shortcuts import get_object_or_404
 
 # Create your views here.
 
@@ -97,4 +99,59 @@ class CheckoutAPIView(generics.GenericAPIView):
                 'order': OrderSerializer(order).data
             },
             status=status.HTTP_201_CREATED
+        )
+
+
+class OrderCancellationAPIView(generics.GenericAPIView):
+
+    permission_classes = [IsAuthenticated]
+
+    @transaction.atomic
+    def post(self, request, order_id):
+
+        order = get_object_or_404(
+            Order.objects.select_for_update(),
+            id=order_id,
+            user=request.user
+        )
+
+        if order.status != 'PENDING_PAYMENT':
+            return Response(
+                {
+                    'error': 'Only pending payment orders can be cancelled.',
+                    'order_status': order.status
+                },
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        if (
+            order.payment_expires_at
+            and order.payment_expires_at <= timezone.now()
+        ):
+            return Response(
+                {'error': 'Payment time has expired. Order will be cancelled by expiry process.'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        order_items = list(order.items.all())
+
+        for item in order_items:
+
+            Product.objects.filter(
+                id=item.product_id
+            ).update(
+                stock=F('stock') + item.quantity
+            )
+
+        order.status = 'CANCELLED'
+        order.save(update_fields=['status', 'updated_at'])
+
+        return Response(
+            {
+                'message': 'Order cancelled successfully.',
+                'order_id': order.id,
+                'order_status': order.status,
+                'stock_restored': True
+            },
+            status=status.HTTP_200_OK
         )
