@@ -9,7 +9,7 @@ from django.utils import timezone
 from django.utils.crypto import get_random_string
 
 from orders.models import Order
-from .models import Payment
+from .models import Payment, Refund
 from .serializers import PaymentSerializer
 from banking.models import Wallet, LedgerEntry, BankAccount, BankTransaction
 
@@ -238,6 +238,7 @@ class WalletPaymentAPIView(APIView):
             order=order,
             amount=order.total_amount,
             status='SUCCESS',
+            payment_method='WALLET',
             transaction_id=f"WALLET-{get_random_string(12).upper()}"
         )
 
@@ -322,6 +323,7 @@ class BankPaymentAPIView(APIView):
             order=order,
             amount=order.total_amount,
             status='SUCCESS',
+            payment_method='BANK',
             transaction_id=f"BANK-{get_random_string(12).upper()}"
         )
 
@@ -346,3 +348,120 @@ class BankPaymentAPIView(APIView):
             'bank_balance': str(bank_account.balance),
             'transaction_id': payment.transaction_id
         }, status=status.HTTP_200_OK)
+
+class RefundCreateAPIView(APIView):
+
+    permission_classes = [IsAuthenticated]
+
+    @transaction.atomic
+    def post(self, request, payment_id):
+
+        # First identify the payment belonging to this user
+        payment_lookup = get_object_or_404(
+            Payment,
+            id=payment_id,
+            order__user=request.user
+        )
+
+        # Lock order first to maintain consistent lock order
+        order = get_object_or_404(
+            Order.objects.select_for_update(),
+            id=payment_lookup.order_id,
+            user=request.user
+        )
+
+        # Lock payment
+        payment = get_object_or_404(
+            Payment.objects.select_for_update(),
+            id=payment_id,
+            order=order
+        )
+
+        if payment.status != 'SUCCESS':
+            return Response(
+                {'error': 'Only successful payments can be refunded.'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        if Refund.objects.filter(payment=payment).exists():
+            return Response(
+                {'error': 'Refund already exists for this payment.'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        if payment.payment_method not in ['WALLET', 'BANK']:
+            return Response(
+                {'error': 'Refund is not supported for this payment method.'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        refund_reference = f"REFUND-{get_random_string(12).upper()}"
+
+        if payment.payment_method == 'WALLET':
+
+            wallet = get_object_or_404(
+                Wallet.objects.select_for_update(),
+                user=request.user
+            )
+
+            wallet.balance += payment.amount
+            wallet.save(update_fields=['balance', 'updated_at'])
+
+            refund = Refund.objects.create(
+                payment=payment,
+                amount=payment.amount,
+                status='SUCCESS',
+                refund_reference=refund_reference,
+                reason='Full refund to wallet'
+            )
+
+            LedgerEntry.objects.create(
+                wallet=wallet,
+                transaction_type='CREDIT',
+                amount=payment.amount,
+                description=f'Refund for Order #{order.id}',
+                reference_id=refund_reference
+            )
+
+            balance = wallet.balance
+
+        elif payment.payment_method == 'BANK':
+
+            bank_account = get_object_or_404(
+                BankAccount.objects.select_for_update(),
+                user=request.user,
+                is_active=True
+            )
+
+            bank_account.balance += payment.amount
+            bank_account.save(update_fields=['balance'])
+
+            refund = Refund.objects.create(
+                payment=payment,
+                amount=payment.amount,
+                status='SUCCESS',
+                refund_reference=refund_reference,
+                reason='Full refund to bank account'
+            )
+
+            BankTransaction.objects.create(
+                bank_account=bank_account,
+                transaction_type='CREDIT',
+                amount=payment.amount,
+                description=f'Refund for Order #{order.id}',
+                reference_id=refund_reference
+            )
+
+            balance = bank_account.balance
+
+        return Response({
+            'message': 'Refund successful.',
+            'refund_id': refund.id,
+            'payment_id': payment.id,
+            'payment_method': payment.payment_method,
+            'refund_amount': str(refund.amount),
+            'refund_status': refund.status,
+            'refund_reference': refund.refund_reference,
+            'updated_balance': str(balance)
+        }, status=status.HTTP_200_OK)
+
