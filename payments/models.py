@@ -99,7 +99,7 @@ class Refund(models.Model):
     class Meta:
         constraints = [
             models.CheckConstraint(
-                condition=models.Q(amount__gt=0),
+                check=models.Q(amount__gt=0),
                 name='refund_amount_positive'
             )
         ]
