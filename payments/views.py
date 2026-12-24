@@ -8,7 +8,7 @@ from django.db import transaction
 from django.utils import timezone
 from django.utils.crypto import get_random_string
 
-from orders.models import Order
+from orders.models import Order, create_order_status_history
 from .models import Payment, Refund
 from .serializers import PaymentSerializer
 from banking.models import Wallet, LedgerEntry, BankAccount, BankTransaction
@@ -120,8 +120,18 @@ class PaymentSuccessAPIView(APIView):
         payment.transaction_id = f"TXN-{get_random_string(12).upper()}"
         payment.save()
 
+        old_status = order.status
+
         order.status = 'CONFIRMED'
         order.save(update_fields=['status', 'updated_at'])
+
+        create_order_status_history(
+            order=order,
+            old_status=old_status,
+            new_status=order.status,
+            changed_by=request.user,
+            note='Order confirmed after successful payment.'
+        )
 
         return Response({
             'message': 'Payment successful.',
@@ -250,8 +260,18 @@ class WalletPaymentAPIView(APIView):
             reference_id=f'PAY-{payment.id}'
         )
 
+        old_status = order.status
+
         order.status = 'CONFIRMED'
         order.save(update_fields=['status', 'updated_at'])
+
+        create_order_status_history(
+            order=order,
+            old_status=old_status,
+            new_status=order.status,
+            changed_by=request.user,
+            note='Order confirmed after successful wallet payment.'
+        )
 
         return Response({
             'message': 'Wallet payment successful.',
@@ -337,8 +357,18 @@ class BankPaymentAPIView(APIView):
         )
 
         # Confirm order
+        old_status = order.status
+
         order.status = 'CONFIRMED'
         order.save(update_fields=['status', 'updated_at'])
+
+        create_order_status_history(
+            order=order,
+            old_status=old_status,
+            new_status=order.status,
+            changed_by=request.user,
+            note='Order confirmed after successful bank payment.'
+        )
 
         return Response({
             'message': 'Bank payment successful.',

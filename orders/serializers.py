@@ -1,5 +1,5 @@
 from rest_framework import serializers
-from .models import Order, OrderItem
+from .models import Order, OrderItem, OrderStatusHistory
 
 
 class OrderItemSerializer(serializers.ModelSerializer):
@@ -29,7 +29,35 @@ class OrderSerializer(serializers.ModelSerializer):
             'items',
             'total_amount',
             'status',
+            'payment_expires_at',
             'created_at',
             'updated_at',
+        ]
+        read_only_fields = fields
+
+class OrderStatusUpdateSerializer(serializers.Serializer):
+
+    status = serializers.ChoiceField(
+        choices=Order.STATUS_CHOICES
+    )
+
+    note = serializers.CharField(
+        required=False,
+        allow_blank=True
+    )
+
+class OrderStatusHistorySerializer(serializers.ModelSerializer):
+
+    changed_by = serializers.StringRelatedField(read_only=True)
+
+    class Meta:
+        model = OrderStatusHistory
+        fields = [
+            'id',
+            'old_status',
+            'new_status',
+            'changed_by',
+            'note',
+            'created_at',
         ]
         read_only_fields = fields

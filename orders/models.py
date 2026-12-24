@@ -1,12 +1,15 @@
-from django.db import models
+from django.db import models, transaction
 from django.conf import settings
 
 # Create your models here.
 
 class Order(models.Model):
     STATUS_CHOICES = (
-        ('PENDING_PAYMENT', 'Pendind Payment'),
+        ('PENDING_PAYMENT', 'Pending Payment'),
         ('CONFIRMED', 'Confirmed'),
+        ('PROCESSING', 'Processing'),
+        ('SHIPPED', 'Shipped'),
+        ('DELIVERED','Delivered'),
         ('PAYMENT_FAILED', 'Payment Failed'),
         ('CANCELLED', 'Cancelled'),
     )
@@ -51,3 +54,50 @@ class OrderItem(models.Model):
 
     def __str__(self):
         return f"{self.product_name} - {self.quantity}"
+
+class OrderStatusHistory(models.Model):
+
+    order = models.ForeignKey(
+        Order,
+        on_delete=models.CASCADE,
+        related_name='status_history'
+    )
+
+    old_status = models.CharField(max_length=30)
+
+    new_status = models.CharField(max_length=30)
+
+    changed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True
+    )
+
+    note = models.TextField(blank=True)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f"Order #{self.order.id}: {self.old_status} -> {self.new_status}"
+
+def create_order_status_history(
+    order,
+    old_status,
+    new_status,
+    changed_by=None,
+    note=''
+):
+    if old_status == new_status:
+        return
+
+    OrderStatusHistory.objects.create(
+        order=order,
+        old_status=old_status,
+        new_status=new_status,
+        changed_by=changed_by,
+        note=note
+    )
